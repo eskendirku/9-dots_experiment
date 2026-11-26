@@ -263,8 +263,32 @@ document.addEventListener('DOMContentLoaded', () => {
     name: ""
   });
 
+  // --- Date / Time Helpers ---
+  function formatLocalDate(d = new Date()) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  function formatLocalTime(d = new Date()) {
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const seconds = String(d.getSeconds()).padStart(2, '0');
+    return `${hours}:${minutes}:${seconds}`;
+  }
+
+  const sessionStartDate = new Date();
+
   // --- App state ---
   const state = {
+    sessionStartTime: sessionStartDate,
+    experimentDate: formatLocalDate(sessionStartDate),
+    experimentTime: formatLocalTime(sessionStartDate),
+    experimentTimestamp: sessionStartDate.toISOString(),
+    completionDate: null,
+    completionTime: null,
+    completionTimestamp: null,
     language: 'ru', // 'ru' | 'en'
     appState: 'LANGUAGE', // 'LANGUAGE' | 'HARDWARE_WARNING' | 'SELECT' | 'ATTENTION_CHECK' | 'TRAINING' | 'INSTRUCTION' | 'TASK_CHECK' | 'TASK' | 'SAVE_CONFIRM' | 'TIMEOUT_INFO' | 'SURVEY' | 'FINISHED' | 'EXPORT'
     finishReason: null, // 'TIMEOUT' | 'EARLY'
@@ -373,8 +397,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const isCanvasState = () => state.appState === 'TASK' || state.appState === 'TRAINING';
 
   function collectBrowserMetadata() {
+    const now = new Date();
     return {
       id: participantID,
+      experimentDate: formatLocalDate(now),
+      experimentTime: formatLocalTime(now),
+      experimentTimestamp: now.toISOString(),
       userAgent: navigator.userAgent,
       language: navigator.language,
       screenSize: `${window.screen.width}x${window.screen.height}`,
@@ -382,7 +410,7 @@ document.addEventListener('DOMContentLoaded', () => {
       devicePixelRatio: window.devicePixelRatio || 1,
       platform: navigator.platform || 'unknown',
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown',
-      timestamp: new Date().toISOString()
+      timestamp: now.toISOString()
     };
   }
 
@@ -430,6 +458,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // Timeout
     if ($('timeout-title')) $('timeout-title').innerText = texts.timeoutTitle;
     if ($('timeout-survey-btn')) $('timeout-survey-btn').innerText = texts.timeoutBtn;
+    if ($('timeout-solution-img')) {
+      $('timeout-solution-img').alt = state.language === 'ru'
+        ? "Правильное решение задачи 9 точек"
+        : "Correct solution to the 9-dot puzzle";
+    }
 
     // Finished
     if ($('finished-title')) $('finished-title').innerText = texts.finishedTitle;
@@ -752,6 +785,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- Task Completion / Finish Logic ---
   function finishTask(reason) {
     clearInterval(state.timerInterval);
+    const completionNow = new Date();
+    state.completionDate = formatLocalDate(completionNow);
+    state.completionTime = formatLocalTime(completionNow);
+    state.completionTimestamp = completionNow.toISOString();
     registerTrialRecord();
     state.finishReason = reason;
     hideTaskLockButtons();
@@ -1365,7 +1402,8 @@ document.addEventListener('DOMContentLoaded', () => {
     "isInverted", ...ALL_PARAM_KEYS,
     "solvedBefore", "insight", ...STANDARD_SLIDER_FIELDS, "gender", "age", "experimenterPresence", "name",
     "trialDuration", "totalTaskTime", "pId", "attentionAttempts", "rtDrawStart", "trial_type",
-    "language", "taskCheckAttempts"
+    "language", "taskCheckAttempts",
+    "date", "time", "timestamp"
   ];
 
   function getDynamicCSVMetaRows() {
@@ -1412,7 +1450,8 @@ document.addEventListener('DOMContentLoaded', () => {
         ...surveyCols,
         (trial.trialDuration / 1000).toFixed(3).replace('.', ','),
         totalTaskTime, participantID, state.attentionAttempts, rt, "nine-dots-trial",
-        state.language, state.taskCheckAttempts
+        state.language, state.taskCheckAttempts,
+        state.experimentDate, state.experimentTime, state.experimentTimestamp
       ].join(delimiter);
 
       const pts = trial.points;
@@ -1432,6 +1471,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function generateJSONString() {
     return JSON.stringify({
+      date: state.experimentDate,
+      time: state.experimentTime,
+      timestamp: state.experimentTimestamp,
+      completionDate: state.completionDate || state.experimentDate,
+      completionTime: state.completionTime || state.experimentTime,
+      completionTimestamp: state.completionTimestamp || state.experimentTimestamp,
       metadata: rawMetadata,
       language: state.language,
       attentionAttempts: state.attentionAttempts,
@@ -1453,6 +1498,9 @@ document.addEventListener('DOMContentLoaded', () => {
     c.fillRect(0, 0, out.width, out.height);
     drawDots(c, getDots(out.width, out.height, ALL_CELLS));
     if (trial) drawStroke(c, trial.points);
+    c.fillStyle = '#94a3b8';
+    c.font = '14px sans-serif';
+    c.fillText(`${participantID} | ${state.experimentDate} ${state.experimentTime}`, 24, out.height - 24);
     return out;
   }
 
@@ -1472,8 +1520,14 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function getFileDatePrefix() {
+    const dStr = (state.experimentDate || formatLocalDate()).replace(/-/g, '');
+    const tStr = (state.experimentTime || formatLocalTime()).replace(/:/g, '');
+    return `${dStr}_${tStr}`;
+  }
+
   function exportCSV() {
-    downloadText(generateCSVData(), 'text/csv;charset=utf-8;', `nine_dots_results_${participantID}_${Date.now()}.csv`);
+    downloadText(generateCSVData(), 'text/csv;charset=utf-8;', `nine_dots_results_${participantID}_${getFileDatePrefix()}.csv`);
     showNotice(t().noticeCsvSuccess, "success");
   }
 
@@ -1481,13 +1535,13 @@ document.addEventListener('DOMContentLoaded', () => {
   $('finished-btn-download-csv').addEventListener('click', exportCSV);
 
   $('btn-download-json').addEventListener('click', () => {
-    downloadText(generateJSONString(), 'application/json;charset=utf-8;', `nine_dots_results_${participantID}_${Date.now()}.json`);
+    downloadText(generateJSONString(), 'application/json;charset=utf-8;', `nine_dots_results_${participantID}_${getFileDatePrefix()}.json`);
     showNotice(t().noticeJsonSuccess, "success");
   });
 
   $('btn-download-img').addEventListener('click', () => {
     const lastTrial = state.allTrials[state.allTrials.length - 1];
-    downloadFile(renderTrialImage(lastTrial).toDataURL('image/png'), `nine_dots_solution_${participantID}_${Date.now()}.png`);
+    downloadFile(renderTrialImage(lastTrial).toDataURL('image/png'), `nine_dots_solution_${participantID}_${getFileDatePrefix()}.png`);
     showNotice(t().noticePngSuccess, "success");
   });
 

@@ -4,7 +4,7 @@ const path = require('path');
 
 const ROOT = __dirname;
 const DIST = path.join(ROOT, 'dist');
-const FILES = ['index.html', 'experiment.js', 'style.css', 'tailwind.css', '.nojekyll', 'vendor'];
+const FILES = ['index.html', 'experiment.js', 'style.css', 'tailwind.css', 'solution.png', '.nojekyll', 'vendor'];
 
 function copyRecursive(src, dest) {
   const stat = fs.statSync(src);
